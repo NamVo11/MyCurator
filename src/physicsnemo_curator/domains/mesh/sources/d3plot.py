@@ -180,18 +180,23 @@ def _parse_k_file(k_file_path: Path) -> dict[int, float]:
     i = 0
     while i < len(lines):
         line = lines[i]
-        if "*PART" in line.upper():
-            # i+1 = part name (skip), i+2 = part_id section_id material_id ...
-            if i + 2 < len(lines):
-                tokens = lines[i + 2].split()
-                if len(tokens) >= 2:
+        if line.upper().startswith("*PART"):
+            # HyperMesh may emit several named part definitions beneath one
+            # *PART keyword. Scan the entire keyword block, not just its
+            # first name/data pair.
+            i += 1
+            while i < len(lines) and not lines[i].startswith("*"):
+                tokens = lines[i].replace(",", " ").split()
+                if len(tokens) >= 3:
                     try:
                         part_id = int(tokens[0])
                         section_id = int(tokens[1])
-                        part_to_section[part_id] = section_id
+                        int(tokens[2])  # MID: distinguish a data row from a title
                     except ValueError:
                         pass
-            i += 3
+                    else:
+                        part_to_section[part_id] = section_id
+                i += 1
         elif "*SECTION_SHELL" in line.upper():
             i += 1  # skip keyword line
             while i < len(lines) and not lines[i].startswith("*"):
@@ -252,7 +257,7 @@ def _compute_node_thickness(
         Per-node thickness, shape ``(N,)``.
     """
     if actual_part_ids is not None:
-        part_index_to_id = {i: int(pid) for i, pid in enumerate(actual_part_ids) if i > 0}
+        part_index_to_id = {i: int(pid) for i, pid in enumerate(actual_part_ids)}
     else:
         sorted_pids = sorted(part_thickness_map.keys())
         part_index_to_id = dict(enumerate(sorted_pids, 1))
