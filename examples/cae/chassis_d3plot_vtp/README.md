@@ -61,13 +61,13 @@ Do not use `--no-stress` for the intended final ML dataset.
 
 - Reference coordinates and original shell topology (quad/triangle);
 - `thickness` as nodal point data (computed by the NVIDIA reader);
-- `displacement_t000`, `displacement_t001`, ... as point arrays;
+- `displacement_t000`, `displacement_t001`, ... as **actual nodal displacements** (the chassis exporter converts LS-DYNA deformed coordinates to `u(t) = x(t) - X` after verifying state 0 matches reference coordinates);
 - `stress_vm_t000`, ... and `effective_plastic_strain_t000`, ...
   as **cell arrays**, *if available in d3plot and enabled*;
 - `num_timesteps` as field data.
 
 `output/Run001.json` reports the point/cell counts, triangles/quads, field
-names and shapes, number of states, and distinct nodal thickness values.
+names and shapes, number of states, distinct nodal thickness values, and maximum displacement magnitude per state.
 
 The script reopens the VTP and checks that counts and field shapes survived
 serialization. **Passing this check does not validate physical correctness**.
