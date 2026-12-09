@@ -134,10 +134,16 @@ def main():
     parser.add_argument("--backend", choices=("python", "rust"), default="python")
     parser.add_argument("--no-stress", action="store_true",
                         help="Only for debugging if stress/epsp loading fails")
+    parser.add_argument("--no-strain", action="store_true",
+                        help="Skip total shell strain (if not available in d3plot)")
+    parser.add_argument("--no-kinematics", action="store_true",
+                        help="Skip nodal velocity and acceleration")
     args = parser.parse_args()
     source = D3PlotSource(
         input_dir=str(args.input),
         read_stress=not args.no_stress,
+        read_strain=not args.no_strain,
+        read_kinematics=not args.no_kinematics,
         read_k_file=True,
         backend=args.backend,
     )
