@@ -400,6 +400,18 @@ class D3PlotSource(Source["Mesh"]):
                 default=False,
             ),
             Param(
+                name="read_strain",
+                description="Read shell total strain tensor (mean and outer layers), if available",
+                type=bool,
+                default=False,
+            ),
+            Param(
+                name="read_kinematics",
+                description="Read nodal velocity and acceleration, if available",
+                type=bool,
+                default=False,
+            ),
+            Param(
                 name="read_k_file",
                 description="Read .k keyword files for per-node thickness",
                 type=bool,
@@ -419,9 +431,13 @@ class D3PlotSource(Source["Mesh"]):
         read_stress: bool = False,
         read_k_file: bool = True,
         backend: Literal["python", "rust"] | None = None,
+        read_strain: bool = False,
+        read_kinematics: bool = False,
     ) -> None:
         self._input_dir = Path(input_dir)
         self._read_stress = read_stress
+        self._read_strain = read_strain
+        self._read_kinematics = read_kinematics
         self._read_k_file = read_k_file
 
         # Resolve backend.
@@ -557,13 +573,31 @@ class D3PlotSource(Source["Mesh"]):
             key = f"displacement_t{t:03d}"
             pd_dict[key] = torch.from_numpy(displacements[t].astype(np.float64))
 
+        if self._read_kinematics:
+            for array_type, prefix in (
+                (ArrayType.node_velocity, "velocity"),
+                (ArrayType.node_acceleration, "acceleration"),
+            ):
+                values = dp.arrays.get(array_type)
+                if values is None:
+                    logger.warning("D3PlotSource: %s unavailable in %s", prefix, run_dir)
+                    continue
+                if values.shape != (n_timesteps, n_points, 3):
+                    raise ValueError(
+                        f"Unexpected {prefix} shape {values.shape}; "
+                        f"expected {(n_timesteps, n_points, 3)}"
+                    )
+                for t in range(n_timesteps):
+                    pd_dict[f"{prefix}_t{t:03d}"] = torch.from_numpy(
+                        values[t].astype(np.float64)
+                    )
+
         point_data = TensorDict(pd_dict, batch_size=[n_points])
 
         # Build cell_data (optional stress/strain).
-        cell_data = None
         n_cells = connectivity.shape[0]
+        cd_dict: dict[str, torch.Tensor] = {}
         if self._read_stress:
-            cd_dict: dict[str, torch.Tensor] = {}
             raw_stress = dp.arrays.get(ArrayType.element_shell_stress)  # (T, E, 2, 6) or None
             raw_epsp = dp.arrays.get(ArrayType.element_shell_effective_plastic_strain)  # (T, E, 2) or None
 
@@ -581,8 +615,39 @@ class D3PlotSource(Source["Mesh"]):
                 for t in range(n_timesteps):
                     cd_dict[f"effective_plastic_strain_t{t:03d}"] = torch.from_numpy(epsp[t].astype(np.float64))
 
-            if cd_dict:
-                cell_data = TensorDict(cd_dict, batch_size=[n_cells])
+        if self._read_strain:
+            raw_strain = dp.arrays.get(ArrayType.element_shell_strain)
+            if raw_strain is None:
+                logger.warning(
+                    "D3PlotSource: element_shell_strain unavailable in %s "
+                    "(LS-DYNA *DATABASE_EXTENT_BINARY STRFLG=1 is generally required)",
+                    run_dir,
+                )
+            else:
+                if (
+                    raw_strain.ndim != 4
+                    or raw_strain.shape[0] != n_timesteps
+                    or raw_strain.shape[1] != n_cells
+                    or raw_strain.shape[2] < 1
+                    or raw_strain.shape[3] != 6
+                ):
+                    raise ValueError(
+                        f"Unexpected element_shell_strain shape {raw_strain.shape}; "
+                        f"expected (T={n_timesteps}, E={n_cells}, layers, 6)"
+                    )
+                strain_mean = np.nanmean(raw_strain, axis=2)
+                for t in range(n_timesteps):
+                    cd_dict[f"strain_t{t:03d}"] = torch.from_numpy(
+                        strain_mean[t].astype(np.float64)
+                    )
+                    cd_dict[f"strain_lower_t{t:03d}"] = torch.from_numpy(
+                        raw_strain[t, :, 0, :].astype(np.float64)
+                    )
+                    cd_dict[f"strain_upper_t{t:03d}"] = torch.from_numpy(
+                        raw_strain[t, :, -1, :].astype(np.float64)
+                    )
+
+        cell_data = TensorDict(cd_dict, batch_size=[n_cells]) if cd_dict else None
 
         # Build global_data.
         global_data = TensorDict(
