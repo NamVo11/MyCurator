@@ -1,0 +1,4 @@
+# Local LS-DYNA runs and generated datasets (do not commit binaries)
+input/
+output/
+__pycache__/
