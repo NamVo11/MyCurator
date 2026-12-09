@@ -1,0 +1,86 @@
+# Chassis: LS-DYNA d3plot to VTP (first smoke test)
+
+Minimal experimental pipeline on the **Mycurator** branch, using NVIDIA's
+`D3PlotSource` as-is. It does **not** edit the upstream reader.
+
+## Setup
+
+From the **repository root** on WSL/Linux, install the project's mesh dependencies:
+
+```bash
+uv sync --extra mesh
+```
+
+Then put all LS-DYNA continuation files and the exact input keyword file
+from the same run in one subdirectory:
+
+```text
+examples/cae/chassis_d3plot_vtp/
+├── main.py
+├── input/
+│   └── Run001/
+│       ├── d3plot
+│       ├── d3plot01
+│       └── 1111.k
+└── output/                  # generated automatically
+```
+
+Files `d3plot` and `d3plot01` must stay together with their original names.
+The `.k` file enables thickness extraction; without it the current NVIDIA
+reader uses zeros for thickness. The files under `input/` and `output/`
+are ignored by Git.
+
+## Run
+
+From the repository root:
+
+```bash
+uv run --extra mesh python examples/cae/chassis_d3plot_vtp/main.py
+```
+
+If using an already-installed Python environment instead:
+
+```bash
+python examples/cae/chassis_d3plot_vtp/main.py
+```
+
+Optional arguments:
+
+```bash
+python examples/cae/chassis_d3plot_vtp/main.py \
+  --input /path/to/runs --output /path/to/vtp --backend python
+```
+
+The initial test defaults to `read_stress=True` and `read_k_file=True`.
+If stress reading fails, use `--no-stress` to test mesh and displacements only.
+Do not use `--no-stress` for the intended final ML dataset.
+
+## Outputs and checks
+
+`output/Run001.vtp` is a **surface VTP**, with:
+
+- Reference coordinates and original shell topology (quad/triangle);
+- `thickness` as nodal point data (computed by the NVIDIA reader);
+- `displacement_t000`, `displacement_t001`, ... as point arrays;
+- `stress_vm_t000`, ... and `effective_plastic_strain_t000`, ...
+  as **cell arrays**, *if available in d3plot and enabled*;
+- `num_timesteps` as field data.
+
+`output/Run001.json` reports the point/cell counts, triangles/quads, field
+names and shapes, number of states, and distinct nodal thickness values.
+
+The script reopens the VTP and checks that counts and field shapes survived
+serialization. **Passing this check does not validate physical correctness**.
+Next compare the reference mesh, sample displacement, thickness and stress
+with LS-DYNA and check how the GeoTransolver dataloader consumes them.
+
+## Why a small local VTP writer?
+
+The current generic `MeshVTKSink` inherits a mapping where an untagged
+4-node cell is interpreted as VTK_TETRA (10). In a shell-only d3plot that
+4-node cell should be VTK_QUAD (9). This smoke test therefore constructs
+`pyvista.PolyData` faces directly from the shell connectivity. Repeated
+vertices in a 4-slot triangle are collapsed to three distinct nodes.
+
+This is deliberately minimal: no WallNodeFilter, stress redefinition,
+nodal stress interpolation, F1/F2, load-factor extraction or extra IDs yet.
