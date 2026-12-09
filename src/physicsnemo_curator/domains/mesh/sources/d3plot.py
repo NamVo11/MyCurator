@@ -401,7 +401,7 @@ class D3PlotSource(Source["Mesh"]):
             ),
             Param(
                 name="read_strain",
-                description="Read shell total strain tensor (mean and outer layers), if available",
+                description="Read equivalent (von Mises-type) shell total strain scalar, if available",
                 type=bool,
                 default=False,
             ),
@@ -635,16 +635,28 @@ class D3PlotSource(Source["Mesh"]):
                         f"Unexpected element_shell_strain shape {raw_strain.shape}; "
                         f"expected (T={n_timesteps}, E={n_cells}, layers, 6)"
                     )
+                # Consistent with stress_vm: average Voigt components
+                # across shell integration layers before scalar reduction.
+                # LS-DYNA shell strain uses engineering shear gamma_ij;
+                # tensor shear eps_ij = gamma_ij / 2.
                 strain_mean = np.nanmean(raw_strain, axis=2)
+                ex, ey, ez = (
+                    strain_mean[..., 0],
+                    strain_mean[..., 1],
+                    strain_mean[..., 2],
+                )
+                shear = strain_mean[..., 3:6] * 0.5
+                hydro = (ex + ey + ez) / 3.0
+                deviator_norm_sq = (
+                    (ex - hydro) ** 2
+                    + (ey - hydro) ** 2
+                    + (ez - hydro) ** 2
+                    + 2.0 * np.sum(shear**2, axis=-1)
+                )
+                strain_vm = np.sqrt(np.maximum((2.0 / 3.0) * deviator_norm_sq, 0.0))
                 for t in range(n_timesteps):
-                    cd_dict[f"strain_t{t:03d}"] = torch.from_numpy(
-                        strain_mean[t].astype(np.float64)
-                    )
-                    cd_dict[f"strain_lower_t{t:03d}"] = torch.from_numpy(
-                        raw_strain[t, :, 0, :].astype(np.float64)
-                    )
-                    cd_dict[f"strain_upper_t{t:03d}"] = torch.from_numpy(
-                        raw_strain[t, :, -1, :].astype(np.float64)
+                    cd_dict[f"strain_vm_t{t:03d}"] = torch.from_numpy(
+                        strain_vm[t].astype(np.float64)
                     )
 
         cell_data = TensorDict(cd_dict, batch_size=[n_cells]) if cd_dict else None
