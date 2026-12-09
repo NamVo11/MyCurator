@@ -132,6 +132,10 @@ def main():
     parser.add_argument("--input", type=Path, default=Path(__file__).parent / "input")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent / "output")
     parser.add_argument("--backend", choices=("python", "rust"), default="python")
+    parser.add_argument(
+        "--expected-timesteps", type=int, default=None,
+        help="Fail if a run contains fewer or more output states than expected",
+    )
     parser.add_argument("--no-stress", action="store_true",
                         help="Only for debugging if stress/epsp loading fails")
     parser.add_argument("--no-strain", action="store_true",
@@ -156,6 +160,20 @@ def main():
     for i, run_dir in enumerate(runs):
         print(f"\nReading run {i}: {run_dir}")
         mesh = next(source[i])
+        reported = int(as_numpy(mesh.global_data["num_timesteps"]).reshape(-1)[0])
+        disp_fields = sorted(
+            k for k in mesh.point_data.keys() if str(k).startswith("displacement_t")
+        )
+        if len(disp_fields) != reported:
+            raise RuntimeError(
+                f"{run_dir}: {reported} reported states but {len(disp_fields)} displacement arrays"
+            )
+        print(f"Detected {reported} output states ({disp_fields[0]}..{disp_fields[-1]})")
+        if args.expected_timesteps is not None and reported != args.expected_timesteps:
+            raise RuntimeError(
+                f"{run_dir}: expected {args.expected_timesteps} output states, "
+                f"but LS-DYNA/LASSO supplied {reported}; check d3plot and continuation files"
+            )
         destination = args.output / f"{run_dir.name}.vtp"
         summary = write_vtp(mesh, destination)
         report = destination.with_suffix(".json")
