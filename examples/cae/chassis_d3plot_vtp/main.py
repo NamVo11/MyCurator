@@ -49,9 +49,27 @@ def write_vtp(mesh, destination: Path) -> dict:
     faces, triangles, quads = shell_faces(cells, len(points))
     surface = pv.PolyData(points, faces=faces)
 
-    # No interpolation/averaging beyond that already done by D3PlotSource.
+    # In the user's LS-DYNA d3plot, the array returned by Lasso as
+    # node_displacement holds deformed *absolute coordinates* x(t), even
+    # though the D3PlotSource names the fields displacement_tNNN.
+    # Require state 0 to be the reference geometry before subtracting
+    # X to avoid silently corrupting data from a different encoding.
+    raw_t0 = mesh.point_data.get("displacement_t000")
+    if raw_t0 is None:
+        raise ValueError("Missing displacement_t000: cannot validate coordinate convention")
+    if not np.allclose(as_numpy(raw_t0), points, rtol=0.0, atol=1e-8):
+        raise ValueError(
+            "displacement_t000 is not the reference coordinates; "
+            "check whether d3plot already stores actual displacements "
+            "before applying x(t) - X."
+        )
+
     for name, tensor in mesh.point_data.items():
-        surface.point_data[str(name)] = as_numpy(tensor)
+        data = as_numpy(tensor)
+        if str(name).startswith("displacement_t"):
+            # x(t) - X = u(t), in the same order as the original nodes.
+            data = np.asarray(data, dtype=np.float64) - points
+        surface.point_data[str(name)] = data
     if mesh.cell_data is not None:
         for name, tensor in mesh.cell_data.items():
             surface.cell_data[str(name)] = as_numpy(tensor)
@@ -81,6 +99,13 @@ def write_vtp(mesh, destination: Path) -> dict:
                 raise RuntimeError(f"{association} field lost/changed: {name}")
 
     thickness = restored.point_data.get("thickness")
+    displacement_names = sorted(
+        k for k in restored.point_data.keys() if k.startswith("displacement_t")
+    )
+    displacement_max_norms = {
+        name: float(np.linalg.norm(restored.point_data[name], axis=1).max())
+        for name in displacement_names
+    }
     summary = {
         "file": str(destination),
         "nodes": int(restored.n_points),
@@ -92,6 +117,7 @@ def write_vtp(mesh, destination: Path) -> dict:
         "num_timesteps": int(restored.field_data["num_timesteps"][0])
         if "num_timesteps" in restored.field_data else None,
         "thickness_unique": np.unique(thickness).tolist()[:30] if thickness is not None else [],
+        "displacement_max_norm_per_state": displacement_max_norms,
     }
     return summary
 
