@@ -102,3 +102,29 @@ without lossy averaging or incorrect association.
 The two existing shell fields are written as
 `cell_stress_vm_tNNN` and `cell_effective_plastic_strain_tNNN`, matching
 the prefix expected by PhysicsNeMo Crash's VTP reader.
+
+## Optional generic mechanical fields
+
+The `Mycurator` branch extends `D3PlotSource` with two opt-in flags
+(`read_strain` and `read_kinematics`). The chassis smoke test enables
+them by default, **only writing fields that are present in the d3plot**:
+
+| Association | Field names | Components |
+| --- | --- | --- |
+| node | `velocity_tNNN` | x, y, z |
+| node | `acceleration_tNNN` | x, y, z |
+| shell | `strain_tNNN` | 6 Voigt components, mean over thickness layers |
+| shell | `strain_lower_tNNN` | 6 Voigt components, first layer |
+| shell | `strain_upper_tNNN` | 6 Voigt components, last layer |
+
+For shell strain, use `*DATABASE_EXTENT_BINARY` with `STRFLG=1`
+in the LS-DYNA deck before solving. If unavailable in a run, the
+reader emits a warning and omits that field. Do not substitute plastic
+strain for total strain: they represent different physical quantities.
+
+To isolate missing data, `main.py` accepts `--no-strain` and
+`--no-kinematics`. The current PhysicsNeMo Bumper VTP reader only
+automatically converts the known `cell_stress_vm_*` and
+`cell_effective_plastic_strain_*` fields into nodal dynamic targets;
+adding strain to training targets will require explicit reader/config
+support later. This update solely preserves additional outputs in VTP.
