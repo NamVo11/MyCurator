@@ -72,7 +72,12 @@ def write_vtp(mesh, destination: Path) -> dict:
         surface.point_data[str(name)] = data
     if mesh.cell_data is not None:
         for name, tensor in mesh.cell_data.items():
-            surface.cell_data[str(name)] = as_numpy(tensor)
+            field_name = str(name)
+            # PhysicsNeMo Crash VTP reader looks for this 'cell_' prefix
+            # before projecting element stress/strain to nodal point data.
+            if field_name.startswith(("stress_vm_t", "effective_plastic_strain_t")):
+                field_name = "cell_" + field_name
+            surface.cell_data[field_name] = as_numpy(tensor)
     if mesh.global_data is not None and "num_timesteps" in mesh.global_data:
         surface.field_data["num_timesteps"] = np.asarray(
             as_numpy(mesh.global_data["num_timesteps"])
