@@ -84,3 +84,21 @@ vertices in a 4-slot triangle are collapsed to three distinct nodes.
 
 This is deliberately minimal: no WallNodeFilter, stress redefinition,
 nodal stress interpolation, F1/F2, load-factor extraction or extra IDs yet.
+
+## Inventory every available field in the source d3plot
+
+Before adding any more conversion logic, list the arrays actually present
+(not just those theoretically supported by the LASSO API):
+
+```bash
+uv run --extra mesh python examples/cae/chassis_d3plot_vtp/inventory_d3plot.py
+```
+
+This writes `output/Run001_d3plot_inventory.json` and prints the field names,
+shapes, dtypes, and likely association (node/shell/global/part/etc). The report
+is the basis for deciding which arrays can be exported to VTP point/cell data
+without lossy averaging or incorrect association.
+
+The two existing shell fields are written as
+`cell_stress_vm_tNNN` and `cell_effective_plastic_strain_tNNN`, matching
+the prefix expected by PhysicsNeMo Crash's VTP reader.
