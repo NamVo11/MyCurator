@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""One-run LS-DYNA d3plot -> shell VTP smoke test using NVIDIA's D3PlotSource.
+
+This intentionally bypasses the generic MeshVTKSink's 4-node tetrahedral
+inference: LS-DYNA shell cells with 4 distinct vertices are VTK quads.
+No modifications are made to NVIDIA's Curator source code.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pyvista as pv
+
+from physicsnemo_curator.domains.mesh.sources.d3plot import D3PlotSource
+
+
+def as_numpy(value):
+    return value.detach().cpu().numpy()
+
+
+def shell_faces(connectivity: np.ndarray, n_points: int):
+    """Build VTK PolyData faces, handling 3-node shells padded to four slots."""
+    if connectivity.ndim != 2 or connectivity.shape[1] not in (3, 4):
+        raise ValueError(f"Expected E x 3/4 shell connectivity; got {connectivity.shape}")
+    face_chunks = []
+    triangles = quads = 0
+    for ei, row in enumerate(connectivity):
+        # Lasso's shell connectivity may repeat one vertex for triangular shells.
+        vertices = list(dict.fromkeys(int(v) for v in row))
+        if len(vertices) not in (3, 4):
+            raise ValueError(f"Element index {ei}: invalid shell vertices {row.tolist()}")
+        if min(vertices) < 0 or max(vertices) >= n_points:
+            raise ValueError(f"Element index {ei}: connectivity outside 0..{n_points - 1}")
+        face_chunks.extend((len(vertices), *vertices))
+        if len(vertices) == 3:
+            triangles += 1
+        else:
+            quads += 1
+    return np.asarray(face_chunks, dtype=np.int64), triangles, quads
+
+
+def write_vtp(mesh, destination: Path) -> dict:
+    points = np.asarray(as_numpy(mesh.points), dtype=np.float64)
+    cells = np.asarray(as_numpy(mesh.cells), dtype=np.int64)
+    faces, triangles, quads = shell_faces(cells, len(points))
+    surface = pv.PolyData(points, faces=faces)
+
+    # No interpolation/averaging beyond that already done by D3PlotSource.
+    for name, tensor in mesh.point_data.items():
+        surface.point_data[str(name)] = as_numpy(tensor)
+    if mesh.cell_data is not None:
+        for name, tensor in mesh.cell_data.items():
+            surface.cell_data[str(name)] = as_numpy(tensor)
+    if mesh.global_data is not None and "num_timesteps" in mesh.global_data:
+        surface.field_data["num_timesteps"] = np.asarray(
+            as_numpy(mesh.global_data["num_timesteps"])
+        ).reshape(-1)
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    surface.save(destination, binary=True)
+
+    # Roundtrip verification: check geometry, field names and array shapes.
+    restored = pv.read(destination)
+    if not isinstance(restored, pv.PolyData):
+        raise RuntimeError(f"Output is not PolyData: {type(restored).__name__}")
+    if restored.n_points != len(points) or restored.n_cells != len(cells):
+        raise RuntimeError(
+            f"Topology mismatch: source=({len(points)}, {len(cells)}), "
+            f"VTP=({restored.n_points}, {restored.n_cells})"
+        )
+    for association, original, saved in (
+        ("point", surface.point_data, restored.point_data),
+        ("cell", surface.cell_data, restored.cell_data),
+    ):
+        for name, value in original.items():
+            if name not in saved or saved[name].shape != value.shape:
+                raise RuntimeError(f"{association} field lost/changed: {name}")
+
+    thickness = restored.point_data.get("thickness")
+    summary = {
+        "file": str(destination),
+        "nodes": int(restored.n_points),
+        "shell_elements": int(restored.n_cells),
+        "triangles": triangles,
+        "quads": quads,
+        "point_fields": {k: list(np.asarray(v).shape) for k, v in restored.point_data.items()},
+        "cell_fields": {k: list(np.asarray(v).shape) for k, v in restored.cell_data.items()},
+        "num_timesteps": int(restored.field_data["num_timesteps"][0])
+        if "num_timesteps" in restored.field_data else None,
+        "thickness_unique": np.unique(thickness).tolist()[:30] if thickness is not None else [],
+    }
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=Path(__file__).parent / "input")
+    parser.add_argument("--output", type=Path, default=Path(__file__).parent / "output")
+    parser.add_argument("--backend", choices=("python", "rust"), default="python")
+    parser.add_argument("--no-stress", action="store_true",
+                        help="Only for debugging if stress/epsp loading fails")
+    args = parser.parse_args()
+    source = D3PlotSource(
+        input_dir=str(args.input),
+        read_stress=not args.no_stress,
+        read_k_file=True,
+        backend=args.backend,
+    )
+    if not len(source):
+        raise SystemExit(
+            f"No runs found under {args.input}. Put d3plot, d3plot01 and .k "
+            "in input/Run001/."
+        )
+    runs = sorted(d.parent for d in args.input.rglob("d3plot") if d.is_file())
+    for i, run_dir in enumerate(runs):
+        print(f"\nReading run {i}: {run_dir}")
+        mesh = next(source[i])
+        destination = args.output / f"{run_dir.name}.vtp"
+        summary = write_vtp(mesh, destination)
+        report = destination.with_suffix(".json")
+        report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        print(json.dumps(summary, indent=2))
+        print(f"OK: {destination} (validation: {report})")
+
+
+if __name__ == "__main__":
+    main()
