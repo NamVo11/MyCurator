@@ -637,15 +637,15 @@ class D3PlotSource(Source["Mesh"]):
                     )
                 # Consistent with stress_vm: average Voigt components
                 # across shell integration layers before scalar reduction.
-                # LS-DYNA shell strain uses engineering shear gamma_ij;
-                # tensor shear eps_ij = gamma_ij / 2.
+                # LS-DYNA d3plot shell strain (STRFLG=1) already stores
+                # tensorial shear strain eps_ij, not engineering gamma_ij.
                 strain_mean = np.nanmean(raw_strain, axis=2)
                 ex, ey, ez = (
                     strain_mean[..., 0],
                     strain_mean[..., 1],
                     strain_mean[..., 2],
                 )
-                shear = strain_mean[..., 3:6] * 0.5
+                shear = strain_mean[..., 3:6]
                 hydro = (ex + ey + ez) / 3.0
                 deviator_norm_sq = (
                     (ex - hydro) ** 2
