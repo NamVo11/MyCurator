@@ -49,6 +49,7 @@ mesh = [
     "tensordict",
     "jaxtyping",
     "lasso-python",
+    "h5py",
     "huggingface_hub",
     "ansys-dpf-core>=0.12",
     "zarr>=3.0",
