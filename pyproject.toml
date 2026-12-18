@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Add h5py to the mesh dependencies for OptiStruct HDF5 reading.
+
 [build-system]
 requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"

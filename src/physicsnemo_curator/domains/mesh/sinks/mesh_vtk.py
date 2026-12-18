@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Support run-ID naming and preserve explicit FE surface topology, fields and nodes.
+
 """VTK export with original Nastran cells and recoverable tensor metadata."""
 
 from __future__ import annotations

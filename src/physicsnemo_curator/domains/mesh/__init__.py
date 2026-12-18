@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Register the OptiStruct and OpenRadioss sources and the element-to-node filter.
+
 """Mesh submodule for PhysicsNeMo Curator.
 
 Provides pipeline components for reading, transforming, and writing

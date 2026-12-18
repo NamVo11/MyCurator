@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Add common element-to-node mapping to the crash simulation pipeline.
+
 """Crash Simulation ETL Pipeline."""
 
 import argparse

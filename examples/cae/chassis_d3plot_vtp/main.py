@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Modified: 2026-12-18
+# Changes: Use common nodal mapping and write true displacements without subtracting reference coordinates again.
+
 """One-run LS-DYNA d3plot -> shell VTP smoke test using NVIDIA's D3PlotSource.
 
 This intentionally bypasses the generic MeshVTKSink's 4-node tetrahedral

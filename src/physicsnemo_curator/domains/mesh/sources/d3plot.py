@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Standardize displacement and position fields; retain element thickness, mechanical results and shell types.
+
 """LS-DYNA d3plot data source for crash simulation mesh pipelines.
 
 Reads LS-DYNA ``d3plot`` binary result files (and optional ``.k`` keyword

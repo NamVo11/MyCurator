@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Honor explicit VTK cell types and handle repeated padding vertices in FE connectivity.
+
 """VTU writer sink for PhysicsNeMo Mesh objects.
 
 Writes :class:`physicsnemo.mesh.Mesh` objects to VTU (VTK UnstructuredGrid)

@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Add the mechanical-fields reading mode while preserving the existing drop-test path.
+
 """OpenRadioss VTK data source for drop test mesh pipelines.
 
 Reads per-timestep VTK files produced by OpenRadioss ``anim_to_vtk``

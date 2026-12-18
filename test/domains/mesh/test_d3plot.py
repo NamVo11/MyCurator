@@ -14,6 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Modified: 2026-12-18
+# Changes: Update tests for true displacement and element thickness conventions.
+
 """Tests for D3PlotSource.
 
 Unit tests use mock d3plot data created via lasso to avoid requiring
