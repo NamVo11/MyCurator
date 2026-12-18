@@ -312,7 +312,7 @@ class MeshVTUSink(Sink["Mesh"]):
         # Check if we have mixed cells (indicated by -1 padding)
         has_padding = np.any(cells_tensor < 0)
 
-        if not has_padding and "vtk_cell_type" not in mesh.cell_data:
+        if not has_padding and (mesh.cell_data is None or "vtk_cell_type" not in mesh.cell_data):
             # Uniform cell type — original path
             nodes_per_cell = max_nodes_per_cell
             vtk_type = self._VTK_CELL_TYPES.get(nodes_per_cell)

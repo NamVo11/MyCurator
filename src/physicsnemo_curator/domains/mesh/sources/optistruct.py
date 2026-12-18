@@ -215,7 +215,7 @@ class OptiStructSource(Source["Mesh"]):
                         cd[f"stress_voigt_local_t{t:03d}"] = torch.from_numpy(sig)
                         cd[f"stress_vm_t{t:03d}"] = torch.from_numpy(_von_mises_from_voigt(sig))
                     else:
-                        cd[f"strain_inplane_t{t:03d}"] = torch.from_numpy(values)
+                        cd[f"strain_inplane_local_t{t:03d}"] = torch.from_numpy(values)
                         if self._strain_mode == "zero_out_of_plane":
                             # Explicit approximation: engineering XY shear / 2,
                             # all unreported components assumed zero.

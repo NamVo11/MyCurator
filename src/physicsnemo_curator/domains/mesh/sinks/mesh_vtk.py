@@ -225,7 +225,7 @@ class MeshVTKSink(MeshVTUSink):
             ),
             Param(
                 name="naming_template",
-                description="Name with {index}, {seq}, {relpath}, {stem}",
+                description="Name with {index}, {seq}, {relpath}, {stem}, {run_id}",
                 type=str,
                 default=None,
             ),
@@ -331,7 +331,34 @@ class MeshVTKSink(MeshVTUSink):
             cells, types = self._build_cells(mesh)
             if (mesh.n_cells and len(types) == 0) or np.any(types == 0):
                 raise ValueError("Unsupported cells for VTK export")
-        grid = pv.UnstructuredGrid(cells, types, _numpy(mesh.points))
+        # For explicit FE surface topology, preserve even unreferenced nodes
+        # and avoid the boundary extractor reindexing the original shell mesh.
+        surface_direct = (
+            self._file_format == "vtp"
+            and original_geometry is None
+            and "vtk_cell_type" in mesh.cell_data
+            and len(types) > 0
+            and np.isin(types, (1, 3, 5, 9)).all()
+        )
+        if surface_direct:
+            groups = {"verts": [], "lines": [], "faces": []}
+            orders = {"verts": [], "lines": [], "faces": []}
+            offset = 0
+            for i, vtk_type in enumerate(types):
+                count = int(cells[offset])
+                family = "verts" if vtk_type == 1 else "lines" if vtk_type == 3 else "faces"
+                groups[family].extend(cells[offset:offset + count + 1])
+                orders[family].append(i)
+                offset += count + 1
+            grid = pv.PolyData(
+                _numpy(mesh.points),
+                **{key: np.asarray(values, dtype=np.int64) for key, values in groups.items() if values},
+            )
+            order = torch.tensor([i for family in ("verts", "lines", "faces") for i in orders[family]],
+                                 dtype=torch.int64)
+            cell_data = cell_data[order]
+        else:
+            grid = pv.UnstructuredGrid(cells, types, _numpy(mesh.points))
         mode_tensor = mesh.global_data.get("mode_numbers")
         modes = mode_tensor.detach().cpu().tolist() if mode_tensor is not None else None
         if modes is not None and len(modes) != len(set(modes)):
@@ -358,7 +385,7 @@ class MeshVTKSink(MeshVTUSink):
                     raise ValueError("Legacy VTK ASCII cannot portably preserve NaN or infinity; use binary=True")
             elif any(np.isneginf(array).any() for array in floating):
                 raise ValueError("VTK XML ASCII cannot preserve negative infinity; use binary=True")
-        if self._file_format == "vtp":
+        if self._file_format == "vtp" and not surface_direct:
             from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
 
             # Keep all original nodal/cell fields on their boundary subset.

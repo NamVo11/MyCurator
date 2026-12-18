@@ -270,7 +270,7 @@ class TestD3PlotSourceLocal:
 
     @patch("lasso.dyna.D3plot")
     def test_mesh_has_thickness(self, mock_d3plot_cls: MagicMock) -> None:
-        """Mesh should have thickness in point_data."""
+        """Mesh should have thickness in cell_data."""
         from physicsnemo_curator.domains.mesh.sources.d3plot import D3PlotSource
 
         mock_d3plot_cls.return_value = _make_mock_d3plot()
@@ -305,7 +305,7 @@ class TestD3PlotSourceLocal:
 
     @patch("lasso.dyna.D3plot")
     def test_no_stress_gives_no_cell_data(self, mock_d3plot_cls: MagicMock) -> None:
-        """With read_stress=False, cell_data should have no fields."""
+        """With read_stress=False, stress fields should be absent."""
         from physicsnemo_curator.domains.mesh.sources.d3plot import D3PlotSource
 
         mock_d3plot_cls.return_value = _make_mock_d3plot()
@@ -335,8 +335,8 @@ class TestD3PlotSourceLocal:
             next(source[99])
 
     @patch("lasso.dyna.D3plot")
-    def test_no_k_file_gives_zero_thickness(self, mock_d3plot_cls: MagicMock, tmp_path: pathlib.Path) -> None:
-        """Without a .k file, thickness should be all zeros."""
+    def test_no_k_file_omits_thickness(self, mock_d3plot_cls: MagicMock, tmp_path: pathlib.Path) -> None:
+        """Without a .k file, thickness is unavailable."""
         from physicsnemo_curator.domains.mesh.sources.d3plot import D3PlotSource
 
         # Create runs without .k files.

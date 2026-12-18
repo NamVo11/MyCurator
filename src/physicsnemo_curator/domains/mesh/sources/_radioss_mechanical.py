@@ -187,7 +187,8 @@ def read_mechanical_run(run_dir: Path, vtk_glob: str, log) -> Mesh:
             u = np.asarray(grid.point_data["Displacement"], dtype=np.float64)
             # Legacy ASCII VTK commonly rounds absolute coordinates to six
             # significant digits; allow that precision, not arbitrary drift.
-            if not np.allclose(x, reference + u, rtol=1e-5, atol=1e-5):
+            tolerance = 2e-5 * np.maximum.reduce([np.abs(x), np.abs(reference), np.abs(u), np.ones_like(x)])
+            if np.any(np.abs(x - (reference + u)) > tolerance):
                 raise ValueError(f"Inconsistent displacement/reference geometry: {path}")
         else:
             u = x - reference

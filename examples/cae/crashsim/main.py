@@ -20,6 +20,7 @@ import argparse
 from pathlib import Path
 
 from physicsnemo_curator.core.logging import get_logger
+from physicsnemo_curator.domains.mesh.filters.cell_data_to_point import CellDataToPointDataFilter
 from physicsnemo_curator.domains.mesh.filters.edge_compute import EdgeComputeFilter
 from physicsnemo_curator.domains.mesh.filters.mesh_info import MeshInfoFilter
 from physicsnemo_curator.domains.mesh.filters.precision import PrecisionFilter
@@ -84,6 +85,7 @@ def main() -> None:
     # 5. MeshZarrSink — write compressed Zarr stores
     pipeline = (
         source.filter(WallNodeFilter(threshold=args.wall_threshold))
+        .filter(CellDataToPointDataFilter())
         .filter(EdgeComputeFilter())
         .filter(MeshInfoFilter(output=str(output_dir / "mesh_info.jsonl")))
         .filter(PrecisionFilter(target_dtype="float32"))

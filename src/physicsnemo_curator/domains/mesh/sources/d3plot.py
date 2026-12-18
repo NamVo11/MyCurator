@@ -25,7 +25,7 @@ Each source index maps to one simulation run directory containing a
 
 * ``points`` --- *(N, 3)* reference coordinates at t=0
 * ``cells`` --- *(E, nodes_per_cell)* shell element connectivity
-* ``point_data`` --- ``thickness`` *(N,)* plus ``displacement_t{idx:03d}``
+* ``point_data`` --- ``position_t{idx:03d}`` and ``displacement_t{idx:03d}``
   *(N, 3)* for each timestep
 * ``cell_data`` (optional) --- ``stress_vm_t{idx:03d}`` *(E,)* and
   ``effective_plastic_strain_t{idx:03d}`` *(E,)* for each timestep
@@ -342,7 +342,7 @@ class D3PlotSource(Source["Mesh"]):
     Scans ``input_dir`` for subdirectories containing a ``d3plot`` file.
     Each subdirectory is one simulation run.  The source reads node
     coordinates, shell connectivity, displacements over timesteps, and
-    optionally stress / strain fields and per-node thickness from a
+    optionally stress / strain fields and per-element thickness from a
     ``.k`` keyword file.
 
     Parameters
@@ -413,7 +413,7 @@ class D3PlotSource(Source["Mesh"]):
             ),
             Param(
                 name="read_k_file",
-                description="Read .k keyword files for per-node thickness",
+                description="Read .k keyword files for element thickness",
                 type=bool,
                 default=True,
             ),
@@ -537,6 +537,8 @@ class D3PlotSource(Source["Mesh"]):
 
         n_timesteps = displacements.shape[0]
         n_points = coords.shape[0]
+        if not n_timesteps or positions.shape != (n_timesteps, n_points, 3):
+            raise ValueError(f"No valid D3PLOT state coordinates in {run_dir}")
 
         # Build points tensor (reference configuration).
         points = torch.from_numpy(coords.astype(np.float64))
@@ -549,18 +551,28 @@ class D3PlotSource(Source["Mesh"]):
 
         n_cells = connectivity.shape[0]
         cd_dict: dict[str, torch.Tensor] = {}
+        for array_name, key, target, count in (
+            ("node_ids", "node_id", pd_dict, n_points),
+            ("element_shell_ids", "element_id", cd_dict, n_cells),
+        ):
+            values = dp.arrays.get(getattr(ArrayType, array_name, array_name))
+            if values is not None and np.asarray(values).shape == (count,):
+                target[key] = torch.from_numpy(np.asarray(values, dtype=np.int64))
         widths = np.array([len(set(row)) for row in connectivity])
         if not np.isin(widths, (3, 4)).all():
             raise ValueError("Unsupported D3PLOT shell connectivity")
         cd_dict["vtk_cell_type"] = torch.from_numpy(np.where(widths == 3, 5, 9))
         if actual_part_ids is not None:
+            if np.any(part_ids < 0) or np.any(part_ids >= len(actual_part_ids)):
+                raise ValueError("Invalid D3PLOT element part index")
             element_parts = np.asarray(actual_part_ids)[part_ids]
             cd_dict["part_id"] = torch.from_numpy(element_parts.astype(np.int64))
         if self._read_k_file:
             k_file = _find_k_file(run_dir)
             if k_file is not None and actual_part_ids is not None:
                 part_map = _parse_k_file_rust(k_file) if self._backend == "rust" else _parse_k_file(k_file)
-                thickness = np.array([part_map.get(int(pid), np.nan) for pid in element_parts])
+                thickness = np.array([part_map.get(int(pid), np.nan) for pid in element_parts], dtype=np.float64)
+                thickness[thickness <= 0] = np.nan
                 if np.isfinite(thickness).any():
                     cd_dict["thickness"] = torch.from_numpy(thickness)
                 if not np.isfinite(thickness).all():
@@ -568,6 +580,10 @@ class D3PlotSource(Source["Mesh"]):
             else:
                 logger.warning("Missing keyword file or actual part IDs in %s; omitting thickness", run_dir)
 
+        current_thickness = dp.arrays.get(getattr(ArrayType, "element_shell_thickness", "element_shell_thickness"))
+        if current_thickness is not None and current_thickness.shape == (n_timesteps, n_cells):
+            for t in range(n_timesteps):
+                cd_dict[f"thickness_t{t:03d}"] = torch.from_numpy(current_thickness[t].astype(np.float64))
         # Displacement fields per timestep.
         for t in range(n_timesteps):
             key = f"displacement_t{t:03d}"
@@ -593,6 +609,11 @@ class D3PlotSource(Source["Mesh"]):
                         values[t].astype(np.float64)
                     )
 
+        for prefix in ("temperature", "is_alive", "heat_flux", "mass_scaling", "residual_forces", "residual_moments"):
+            values = dp.arrays.get(getattr(ArrayType, f"node_{prefix}", f"node_{prefix}"))
+            if values is not None and values.shape[:2] == (n_timesteps, n_points):
+                for t in range(n_timesteps):
+                    pd_dict[f"{prefix}_t{t:03d}"] = torch.from_numpy(np.array(values[t], copy=True))
         point_data = TensorDict(pd_dict, batch_size=[n_points])
 
         # Build cell_data (optional stress/strain).
@@ -660,13 +681,31 @@ class D3PlotSource(Source["Mesh"]):
                         strain_vm[t].astype(np.float64)
                     )
 
+        if self._read_strain:
+            plastic = dp.arrays.get(getattr(ArrayType, "element_shell_plastic_strain_tensor",
+                                           "element_shell_plastic_strain_tensor"))
+            if plastic is not None:
+                if plastic.ndim != 4 or plastic.shape[:2] != (n_timesteps, n_cells) or plastic.shape[-1] != 6:
+                    raise ValueError(f"Unexpected shell plastic strain tensor shape {plastic.shape}")
+                eps = np.nanmean(plastic, axis=2)
+                dev = eps[..., :3] - eps[..., :3].mean(axis=-1, keepdims=True)
+                equiv = np.sqrt((2.0 / 3.0) * (np.sum(dev**2, axis=-1) + 2.0 * np.sum(eps[..., 3:]**2, axis=-1)))
+                for t in range(n_timesteps):
+                    cd_dict[f"plastic_strain_voigt_t{t:03d}"] = torch.from_numpy(eps[t].astype(np.float64))
+                    cd_dict[f"plastic_strain_vm_t{t:03d}"] = torch.from_numpy(equiv[t].astype(np.float64))
+        for prefix in ("is_alive", "internal_energy", "bending_moment", "shear_force", "normal_force"):
+            values = dp.arrays.get(getattr(ArrayType, f"element_shell_{prefix}", f"element_shell_{prefix}"))
+            if values is not None and values.shape[:2] == (n_timesteps, n_cells):
+                for t in range(n_timesteps):
+                    cd_dict[f"{prefix}_t{t:03d}"] = torch.from_numpy(np.array(values[t], copy=True))
         cell_data = TensorDict(cd_dict, batch_size=[n_cells]) if cd_dict else None
 
         # Build global_data.
-        global_data = TensorDict(
-            {"num_timesteps": torch.tensor([n_timesteps], dtype=torch.int64)},
-            batch_size=[],
-        )
+        gd = {"num_timesteps": torch.tensor([n_timesteps], dtype=torch.int64)}
+        times = dp.arrays.get(getattr(ArrayType, "global_timesteps", "global_timesteps"))
+        if times is not None and np.asarray(times).shape == (n_timesteps,):
+            gd["time"] = torch.from_numpy(np.asarray(times, dtype=np.float64))
+        global_data = TensorDict(gd, batch_size=[])
 
         mesh = Mesh(
             points=points,

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from physicsnemo.mesh import Mesh
 
 _PHYSICAL = re.compile(
-    r"^(?:thickness|(?:stress_voigt|stress_vm|strain_voigt|strain_vm|strain_inplane|"
+    r"^(?:thickness|(?:thickness|stress_voigt|stress_vm|strain_voigt|strain_vm|"
     r"plastic_strain_voigt|plastic_strain_vm|effective_plastic_strain)_t\d+)$"
 )
 
@@ -69,6 +69,8 @@ class CellDataToPointDataFilter(Filter["Mesh"]):
             cells = mesh.cells.long()
             if not cells.numel():
                 raise ValueError("Cannot map element fields without connectivity")
+            if torch.any(cells >= mesh.n_points):
+                raise ValueError("Cell connectivity references an invalid node")
             eids = torch.arange(cells.shape[0], device=cells.device)[:, None].expand_as(cells)
             valid = cells >= 0
             incidence = torch.unique(eids[valid] * mesh.n_points + cells[valid])
