@@ -27,6 +27,7 @@ This module registers its components with the global
 from __future__ import annotations
 
 from physicsnemo_curator.core.registry import registry
+from physicsnemo_curator.domains.mesh.filters.cell_data_to_point import CellDataToPointDataFilter
 from physicsnemo_curator.domains.mesh.filters.field_select import FieldSelectFilter
 from physicsnemo_curator.domains.mesh.filters.mean import MeanFilter
 from physicsnemo_curator.domains.mesh.filters.mesh_info import MeshInfoFilter
@@ -54,6 +55,7 @@ registry.register_source("mesh", DrivAerMLSource)
 registry.register_source("mesh", AhmedMLSource)
 registry.register_source("mesh", NavierStokesCylinderSource)
 registry.register_source("mesh", NastranSource)
+registry.register_filter("mesh", CellDataToPointDataFilter)
 registry.register_filter("mesh", FieldSelectFilter)
 registry.register_filter("mesh", MeanFilter)
 registry.register_filter("mesh", MeshInfoFilter)
@@ -68,6 +70,7 @@ registry.register_sink("mesh", MeshVTKSink)
 __all__ = [
     "AhmedMLSource",
     "AnsysRSTSource",
+    "CellDataToPointDataFilter",
     "D3PlotSource",
     "DrivAerMLSource",
     "FieldSelectFilter",

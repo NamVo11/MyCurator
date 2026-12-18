@@ -44,32 +44,16 @@ def shell_faces(connectivity: np.ndarray, n_points: int):
 
 
 def write_vtp(mesh, destination: Path) -> dict:
+    from physicsnemo_curator.domains.mesh.filters.cell_data_to_point import CellDataToPointDataFilter
+
+    mesh = next(CellDataToPointDataFilter()(iter([mesh])))
     points = np.asarray(as_numpy(mesh.points), dtype=np.float64)
     cells = np.asarray(as_numpy(mesh.cells), dtype=np.int64)
     faces, triangles, quads = shell_faces(cells, len(points))
     surface = pv.PolyData(points, faces=faces)
 
-    # In the user's LS-DYNA d3plot, the array returned by Lasso as
-    # node_displacement holds deformed *absolute coordinates* x(t), even
-    # though the D3PlotSource names the fields displacement_tNNN.
-    # Require state 0 to be the reference geometry before subtracting
-    # X to avoid silently corrupting data from a different encoding.
-    raw_t0 = mesh.point_data.get("displacement_t000")
-    if raw_t0 is None:
-        raise ValueError("Missing displacement_t000: cannot validate coordinate convention")
-    if not np.allclose(as_numpy(raw_t0), points, rtol=0.0, atol=1e-8):
-        raise ValueError(
-            "displacement_t000 is not the reference coordinates; "
-            "check whether d3plot already stores actual displacements "
-            "before applying x(t) - X."
-        )
-
     for name, tensor in mesh.point_data.items():
-        data = as_numpy(tensor)
-        if str(name).startswith("displacement_t"):
-            # x(t) - X = u(t), in the same order as the original nodes.
-            data = np.asarray(data, dtype=np.float64) - points
-        surface.point_data[str(name)] = data
+        surface.point_data[str(name)] = as_numpy(tensor)
     if mesh.cell_data is not None:
         for name, tensor in mesh.cell_data.items():
             field_name = str(name)

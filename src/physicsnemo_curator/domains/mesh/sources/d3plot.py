@@ -486,6 +486,10 @@ class D3PlotSource(Source["Mesh"]):
 
         yield self._read_run(run_dir, d3plot_path)
 
+    def run_id(self, index: int) -> str:
+        """Return the source run directory name."""
+        return self._run_dirs[index].name
+
     # -- Internal helpers ----------------------------------------------------
 
     def _discover_runs(self) -> list[Path]:
@@ -521,8 +525,9 @@ class D3PlotSource(Source["Mesh"]):
 
         # Reference coordinates (N, 3) at t=0.
         coords = dp.arrays[ArrayType.node_coordinates]  # (N, 3)
-        # Displacements (T, N, 3) relative to reference.
-        displacements = dp.arrays[ArrayType.node_displacement]  # (T, N, 3)
+        # LASSO D3PLOT state arrays contain current coordinates.
+        positions = np.asarray(dp.arrays[ArrayType.node_displacement], dtype=np.float64)
+        displacements = positions - np.asarray(coords, dtype=np.float64)[None, :, :]
         # Shell connectivity.
         connectivity = dp.arrays[ArrayType.element_shell_node_indexes]  # (E, nodes_per_cell)
         # Part IDs per element.
@@ -542,36 +547,32 @@ class D3PlotSource(Source["Mesh"]):
         # Build point_data: thickness + displacement per timestep.
         pd_dict: dict[str, torch.Tensor] = {}
 
-        # Thickness from .k file.
+        n_cells = connectivity.shape[0]
+        cd_dict: dict[str, torch.Tensor] = {}
+        widths = np.array([len(set(row)) for row in connectivity])
+        if not np.isin(widths, (3, 4)).all():
+            raise ValueError("Unsupported D3PLOT shell connectivity")
+        cd_dict["vtk_cell_type"] = torch.from_numpy(np.where(widths == 3, 5, 9))
+        if actual_part_ids is not None:
+            element_parts = np.asarray(actual_part_ids)[part_ids]
+            cd_dict["part_id"] = torch.from_numpy(element_parts.astype(np.int64))
         if self._read_k_file:
             k_file = _find_k_file(run_dir)
-            if k_file is not None:
-                if self._backend == "rust":
-                    part_thickness_map = _parse_k_file_rust(k_file)
-                    node_thickness = _compute_node_thickness_rust(
-                        connectivity, part_ids, part_thickness_map, actual_part_ids
-                    )
-                else:
-                    part_thickness_map = _parse_k_file(k_file)
-                    node_thickness = _compute_node_thickness(
-                        connectivity, part_ids, part_thickness_map, actual_part_ids
-                    )
-                # Ensure thickness covers all nodes (some may not appear in connectivity).
-                if len(node_thickness) < n_points:
-                    padded = np.zeros(n_points, dtype=node_thickness.dtype)
-                    padded[: len(node_thickness)] = node_thickness
-                    node_thickness = padded
-                pd_dict["thickness"] = torch.from_numpy(node_thickness[:n_points]).float()
+            if k_file is not None and actual_part_ids is not None:
+                part_map = _parse_k_file_rust(k_file) if self._backend == "rust" else _parse_k_file(k_file)
+                thickness = np.array([part_map.get(int(pid), np.nan) for pid in element_parts])
+                if np.isfinite(thickness).any():
+                    cd_dict["thickness"] = torch.from_numpy(thickness)
+                if not np.isfinite(thickness).all():
+                    logger.warning("Incomplete element thickness in %s", run_dir)
             else:
-                pd_dict["thickness"] = torch.zeros(n_points, dtype=torch.float32)
-                logger.debug("No .k file found in %s, using zero thickness", run_dir)
-        else:
-            pd_dict["thickness"] = torch.zeros(n_points, dtype=torch.float32)
+                logger.warning("Missing keyword file or actual part IDs in %s; omitting thickness", run_dir)
 
         # Displacement fields per timestep.
         for t in range(n_timesteps):
             key = f"displacement_t{t:03d}"
-            pd_dict[key] = torch.from_numpy(displacements[t].astype(np.float64))
+            pd_dict[key] = torch.from_numpy(displacements[t])
+            pd_dict[f"position_t{t:03d}"] = torch.from_numpy(positions[t])
 
         if self._read_kinematics:
             for array_type, prefix in (
@@ -595,8 +596,6 @@ class D3PlotSource(Source["Mesh"]):
         point_data = TensorDict(pd_dict, batch_size=[n_points])
 
         # Build cell_data (optional stress/strain).
-        n_cells = connectivity.shape[0]
-        cd_dict: dict[str, torch.Tensor] = {}
         if self._read_stress:
             raw_stress = dp.arrays.get(ArrayType.element_shell_stress)  # (T, E, 2, 6) or None
             raw_epsp = dp.arrays.get(ArrayType.element_shell_effective_plastic_strain)  # (T, E, 2) or None
@@ -609,6 +608,7 @@ class D3PlotSource(Source["Mesh"]):
                     stress_vm = _von_mises_from_voigt(stress_voigt)  # (T, E)
                 for t in range(n_timesteps):
                     cd_dict[f"stress_vm_t{t:03d}"] = torch.from_numpy(stress_vm[t].astype(np.float64))
+                    cd_dict[f"stress_voigt_t{t:03d}"] = torch.from_numpy(stress_voigt[t].astype(np.float64))
 
             if raw_epsp is not None:
                 epsp = _reduce_shell_layers_scalar(raw_epsp)  # (T, E)
@@ -655,6 +655,7 @@ class D3PlotSource(Source["Mesh"]):
                 )
                 strain_vm = np.sqrt(np.maximum((2.0 / 3.0) * deviator_norm_sq, 0.0))
                 for t in range(n_timesteps):
+                    cd_dict[f"strain_voigt_t{t:03d}"] = torch.from_numpy(strain_mean[t].astype(np.float64))
                     cd_dict[f"strain_vm_t{t:03d}"] = torch.from_numpy(
                         strain_vm[t].astype(np.float64)
                     )

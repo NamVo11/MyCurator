@@ -312,7 +312,7 @@ class MeshVTUSink(Sink["Mesh"]):
         # Check if we have mixed cells (indicated by -1 padding)
         has_padding = np.any(cells_tensor < 0)
 
-        if not has_padding:
+        if not has_padding and "vtk_cell_type" not in mesh.cell_data:
             # Uniform cell type — original path
             nodes_per_cell = max_nodes_per_cell
             vtk_type = self._VTK_CELL_TYPES.get(nodes_per_cell)
@@ -352,6 +352,13 @@ class MeshVTUSink(Sink["Mesh"]):
             valid_mask = row >= 0
             actual_nodes = int(valid_mask.sum())
             valid_nodes = row[valid_mask]
+            if explicit_types is not None:
+                width = {1: 1, 3: 2, 5: 3, 9: 4, 10: 4, 12: 8, 13: 6, 14: 5}.get(int(explicit_types[i]))
+                if width is not None and actual_nodes != width:
+                    valid_nodes = np.asarray(list(dict.fromkeys(valid_nodes.tolist())), dtype=np.int64)
+                    actual_nodes = len(valid_nodes)
+                    if actual_nodes != width:
+                        raise ValueError("Connectivity does not match explicit VTK cell type")
 
             # Handle triangle normal flipping
             if actual_nodes == 3 and self._flip_triangle_normals:

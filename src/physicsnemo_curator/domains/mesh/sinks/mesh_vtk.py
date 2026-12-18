@@ -251,11 +251,11 @@ class MeshVTKSink(MeshVTUSink):
             raise ValueError("file_format must be 'vtu', 'vtk', or 'vtp'")
         if naming_template is not None:
             try:
-                naming_template.format(index=0, seq=0, relpath="test", stem="test")
+                naming_template.format(index=0, seq=0, relpath="test", stem="test", run_id="test")
             except (KeyError, IndexError, ValueError, AttributeError) as exc:
                 raise ValueError(
                     f"Invalid naming_template {naming_template!r}: {exc}. "
-                    "Only {index}, {seq}, {relpath}, and {stem} placeholders are supported."
+                    "Only {index}, {seq}, {relpath}, {stem}, and {run_id} placeholders are supported."
                 ) from exc
         super().__init__(output_dir, naming_template or "mesh_{index:04d}_{seq}", flip_triangle_normals=False)
         self._file_format = file_format
@@ -285,6 +285,11 @@ class MeshVTKSink(MeshVTUSink):
         if callable(relative_path):
             rel = pathlib.PurePosixPath(relative_path(index))
             values.update(relpath=str(rel.parent), stem=rel.stem)
+        run_id = getattr(self._source, "run_id", None)
+        if "{run_id" in self._naming_template:
+            if not callable(run_id):
+                raise ValueError("naming_template requires a source with run_id(index)")
+            values["run_id"] = run_id(index)
         for seq, mesh in enumerate(items):
             if not callable(relative_path) and (
                 "{relpath" in self._naming_template or "{stem" in self._naming_template

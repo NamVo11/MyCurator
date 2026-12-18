@@ -131,6 +131,7 @@ def _make_mock_d3plot(
     arrays["node_displacement"] = rng.uniform(-5, 5, size=(n_timesteps, n_points, 3)).astype(np.float64)
     # Make first timestep zero displacement.
     arrays["node_displacement"][0] = 0.0
+    arrays["node_displacement"] += arrays["node_coordinates"][None, :, :]
 
     # Shell connectivity: random indices.
     connectivity = np.zeros((n_cells, 4), dtype=np.int64)
@@ -264,6 +265,8 @@ class TestD3PlotSourceLocal:
         assert "displacement_t000" in keys
         assert "displacement_t001" in keys
         assert "displacement_t002" in keys
+        torch.testing.assert_close(mesh.point_data["displacement_t000"], torch.zeros_like(mesh.points))
+        torch.testing.assert_close(mesh.point_data["position_t002"], mesh.points + mesh.point_data["displacement_t002"])
 
     @patch("lasso.dyna.D3plot")
     def test_mesh_has_thickness(self, mock_d3plot_cls: MagicMock) -> None:
@@ -273,7 +276,7 @@ class TestD3PlotSourceLocal:
         mock_d3plot_cls.return_value = _make_mock_d3plot()
         source = D3PlotSource(input_dir=str(self.mock_root))
         mesh = next(source[0])
-        assert "thickness" in mesh.point_data
+        assert "thickness" in mesh.cell_data
 
     @patch("lasso.dyna.D3plot")
     def test_mesh_has_global_data(self, mock_d3plot_cls: MagicMock) -> None:
@@ -309,7 +312,7 @@ class TestD3PlotSourceLocal:
         source = D3PlotSource(input_dir=str(self.mock_root), read_stress=False)
         mesh = next(source[0])
         # Mesh always creates a TensorDict for cell_data, but it should be empty.
-        assert len(mesh.cell_data.keys()) == 0
+        assert not any(str(k).startswith("stress_vm_t") for k in mesh.cell_data.keys())
 
     @patch("lasso.dyna.D3plot")
     def test_negative_index(self, mock_d3plot_cls: MagicMock) -> None:
@@ -343,9 +346,7 @@ class TestD3PlotSourceLocal:
         mock_d3plot_cls.return_value = _make_mock_d3plot()
         source = D3PlotSource(input_dir=str(no_k_root))
         mesh = next(source[0])
-        thickness = mesh.point_data.get("thickness")
-        assert thickness is not None
-        assert torch.all(thickness == 0.0)
+        assert "thickness" not in mesh.cell_data
 
 
 # ---------------------------------------------------------------------------
