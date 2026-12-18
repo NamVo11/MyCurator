@@ -60,7 +60,9 @@ def _read_starter(path: Path) -> tuple[dict, dict, dict]:
                 card = rows[1]
                 part_props[int(parts[2])] = (int(card[:10]), card[30:50].strip())
             elif len(parts) >= 4 and parts[1] == "PROP" and parts[2] in {"SHELL", "TYPE1"} and len(rows) >= 4:
-                prop_thick[int(parts[3])] = float(rows[3][20:40])
+                value = rows[3][20:40].strip()
+                if value:
+                    prop_thick[int(parts[3])] = float(value)
         except (ValueError, IndexError) as exc:
             raise ValueError(f"Unsupported or malformed Starter card {key} in {path}") from exc
 
@@ -130,8 +132,11 @@ def read_mechanical_run(run_dir: Path, vtk_glob: str, log) -> Mesh:
     node_ids = np.asarray(first.point_data["NODE_ID"], dtype=np.int64).reshape(-1)
     elem_ids = np.asarray(first.cell_data["ELEMENT_ID"], dtype=np.int64).reshape(-1)
     n, e = first.n_points, first.n_cells
-    if len(np.unique(node_ids)) != n:
-        raise ValueError("Duplicate or missing NODE_ID values")
+    # anim_to_vtk uses ID 0 for generated nodes (e.g. rigid wall points).
+    # Keep their positional indices; only real solver IDs must be unique.
+    real_ids = node_ids[node_ids > 0]
+    if len(node_ids) != n or len(np.unique(real_ids)) != len(real_ids):
+        raise ValueError("Duplicate positive or missing NODE_ID values")
     types = np.asarray(first.celltypes, dtype=np.int64)
     if not np.isin(types, (1, 3, 5, 9, 10)).all():
         raise ValueError("Mechanical source currently supports vertex/line/TRIA3/Q4/tetra cells")
@@ -176,8 +181,8 @@ def read_mechanical_run(run_dir: Path, vtk_glob: str, log) -> Mesh:
         grid = first if t == 0 else pv.read(path)
         if (
             grid.n_points != n or grid.n_cells != e
-            or not np.array_equal(grid.point_data["NODE_ID"], node_ids)
-            or not np.array_equal(grid.cell_data["ELEMENT_ID"], elem_ids)
+            or not np.array_equal(np.asarray(grid.point_data["NODE_ID"]).reshape(-1), node_ids)
+            or not np.array_equal(np.asarray(grid.cell_data["ELEMENT_ID"]).reshape(-1), elem_ids)
             or not np.array_equal(grid.celltypes, types)
             or not np.array_equal(grid.cells, flat)
         ):

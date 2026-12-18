@@ -222,6 +222,9 @@ class OpenRadiossSource(Source["Mesh"]):
             Read temperature fields from point data.
         cell_type : str
             VTK cell type to extract: 'tet', 'tri', 'all', or 'mixed'.
+        mechanical_fields : bool
+            Read all available mechanical fields and preserve explicit FE topology.
+            This mode requires cell_type='mixed'.
         """
         self._log = get_logger(self)
         self._flush_logs = flush_logs
@@ -234,6 +237,9 @@ class OpenRadiossSource(Source["Mesh"]):
         self._read_temperature = read_temperature
         self._cell_type = cell_type
         self._mechanical_fields = mechanical_fields
+
+        if mechanical_fields and cell_type != "mixed":
+            raise ValueError("mechanical_fields=True requires cell_type='mixed'")
 
         # Validate cell_type
         if cell_type not in ("tet", "tri", "all", "mixed"):
