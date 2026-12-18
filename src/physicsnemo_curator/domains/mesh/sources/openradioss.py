@@ -173,6 +173,7 @@ class OpenRadiossSource(Source["Mesh"]):
                 type=bool,
                 default=False,
             ),
+            Param(name="mechanical_fields", description="Use common mechanical shell/line result schema", type=bool, default=False),
             Param(
                 name="cell_type",
                 description=(
@@ -201,6 +202,7 @@ class OpenRadiossSource(Source["Mesh"]):
         read_acceleration: bool = False,
         read_temperature: bool = False,
         cell_type: str = "tet",
+        mechanical_fields: bool = False,
     ) -> None:
         """Initialize the OpenRadioss source.
 
@@ -231,6 +233,7 @@ class OpenRadiossSource(Source["Mesh"]):
         self._read_acceleration = read_acceleration
         self._read_temperature = read_temperature
         self._cell_type = cell_type
+        self._mechanical_fields = mechanical_fields
 
         # Validate cell_type
         if cell_type not in ("tet", "tri", "all", "mixed"):
@@ -275,7 +278,12 @@ class OpenRadiossSource(Source["Mesh"]):
             raise IndexError(msg)
 
         run_dir = self._run_dirs[index]
-        yield self._read_run(run_dir, index)
+        if self._mechanical_fields:
+            from physicsnemo_curator.domains.mesh.sources._radioss_mechanical import read_mechanical_run
+
+            yield read_mechanical_run(run_dir, self._vtk_glob, self._log)
+        else:
+            yield self._read_run(run_dir, index)
 
     def _discover_runs(self) -> list[Path]:
         """Find subdirectories containing VTK files matching the glob.

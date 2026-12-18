@@ -44,6 +44,7 @@ from physicsnemo_curator.domains.mesh.sources.d3plot import D3PlotSource
 from physicsnemo_curator.domains.mesh.sources.drivaerml import DrivAerMLSource
 from physicsnemo_curator.domains.mesh.sources.nastran import NastranSource
 from physicsnemo_curator.domains.mesh.sources.ns_cylinder import NavierStokesCylinderSource
+from physicsnemo_curator.domains.mesh.sources.openradioss import OpenRadiossSource
 from physicsnemo_curator.domains.mesh.sources.optistruct import OptiStructSource
 from physicsnemo_curator.domains.mesh.sources.vtk import VTKSource
 
@@ -56,6 +57,7 @@ registry.register_source("mesh", DrivAerMLSource)
 registry.register_source("mesh", AhmedMLSource)
 registry.register_source("mesh", NavierStokesCylinderSource)
 registry.register_source("mesh", NastranSource)
+registry.register_source("mesh", OpenRadiossSource)
 registry.register_source("mesh", OptiStructSource)
 registry.register_filter("mesh", CellDataToPointDataFilter)
 registry.register_filter("mesh", FieldSelectFilter)
@@ -84,6 +86,7 @@ __all__ = [
     "MeshVTKSink",
     "NastranSource",
     "NavierStokesCylinderSource",
+    "OpenRadiossSource",
     "OptiStructSource",
     "PrecisionFilter",
     "RandomPermutationFilter",

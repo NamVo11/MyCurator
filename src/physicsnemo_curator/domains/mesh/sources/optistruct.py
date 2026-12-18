@@ -162,7 +162,7 @@ class OptiStructSource(Source["Mesh"]):
             cd = {
                 "vtk_cell_type": torch.tensor(types, dtype=torch.int64),
                 "element_id": torch.tensor(eids, dtype=torch.int64),
-                "part_id": torch.tensor(pids, dtype=torch.int64),
+                "property_id": torch.tensor(pids, dtype=torch.int64),
             }
             if np.isfinite(thickness).any():
                 cd["thickness"] = torch.tensor(thickness, dtype=torch.float64)
